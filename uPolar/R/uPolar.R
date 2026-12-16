@@ -2,7 +2,7 @@
 #'
 #' @description AN easy-to-use visualizing tool for Microfluidic based microscopy images to monitor cellular events in biomedical time-series data.
 #'
-#' @details  Packages :     devtools::install.packages(c("dplyr,plotly,plyr"))
+#' @details  Packages :     install.packages(c("plotly","plyr"))
 #'
 #' @param df dataset (CSV format), Features be named : Time, X, Y, Area (optional), RLS (optional)
 #'
@@ -14,7 +14,7 @@
 #'
 #' @param Area Area = FALSE (no area data available) , Area =TRUE (area data available)
 #'
-#' @param aAdjust  numerical value for adjust cell size by multiplication, default (aAdjust = NULL)
+#' @param aAdjust  numerical value for adjust cell size by multiplication, default (aAdjust = NULL) means 1
 #'
 #' @param zeroAdjust  numerical value Adjust minimum cell distance from plot center point, default (zeroPoint = NULL)
 #'
@@ -48,12 +48,19 @@
 #' #        zeroAdjust= NULL,track = TRUE,RLS= TRUE)
 #'
 #'
+#' @importFrom plotly plot_ly add_trace layout
+#' @importFrom plyr rbind.fill
 #' @export
 #'
 uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=NULL,zeroAdjust= NULL,track = FALSE,RLS= FALSE){
   ###################################################### checking enteries ######################################################
-  if ( is.null(df)){
-    print('  missing "data" !!!')
+  if (is.null(df) || nrow(df) == 0){
+    stop('missing "data" !!!')
+  }
+  need <- c("Time", "X", "Y", if (isTRUE(Area)) "Area", if (isTRUE(RLS)) "RLS")
+  miss <- setdiff(need, names(df))
+  if (length(miss) > 0){
+    stop(paste('missing column(s):', paste(miss, collapse = ", ")))
   }
   if (is.null(refPoint)){
     refPoint = c(0,0)
@@ -69,18 +76,20 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
   }
   if(isFALSE(Area)){
     df$Area <- 5
-    cSize <- df$Area
     print('  Defualt cell size = 5 !!!')
   }
   else{
-    cSize<- df$Area
     print('  Area is available!!!')
+  }
+  if (is.null(aAdjust)){
+    aAdjust = 1
   }
   if (is.null(zeroAdjust)){
     zeroAdjust =  0 ;
     print('  No adjustment for zero point !!!')
   }
   if (isFALSE(RLS)){
+    df$RLS <- NULL
     print('  No RLS available !!!')
   }else{
     print('  RLS is available !!!')
@@ -96,24 +105,20 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
   t2d <- function (df){
     tb.df=c()
     dg = 0
-    num_images <- length(unique(df$Time))
-    for  (i in 1 :num_images){
-      rcur= df[df$Time ==i,]
+    times <- sort(unique(df$Time))
+    num_images <- length(times)
+    for  (tm in times){
+      rcur= df[df$Time ==tm,]
       rcur$Theta = dg
       if(is.null(rcur$RLS)){
         tb.df <- rbind(tb.df,rcur)
         dg= dg + (360/num_images)
       }
       else{
-        if(mean(is.na(rcur$RLS))){
-          rcur$rlsD = NA
-        }
-        else if( sort(rcur$RLS[1])==1){
-          rcur =rcur[1,]
-          rcur$rlsD = dg
-        }
-        else{
-          rcur$rlsD = NA
+        # mark a division once per frame, keep every cell in the frame
+        rcur$rlsD = NA
+        if(any(rcur$RLS == 1, na.rm = TRUE)){
+          rcur$rlsD[1] = dg
         }
         tb.df <- rbind(tb.df,rcur)
         dg= dg + (360/num_images)
@@ -137,11 +142,13 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
     dRLS= df$rlsD
     df.row = data.frame()
     df.obj = data.frame()
-    num_images <- length(unique(df$Time))
+    sizes = list()
+    times <- sort(unique(df$Time))
+    num_images <- length(times)
     max.r = max(df$Dist)        # max raduis
     min.r = min(df$Dist)        # min raduis
     for (k  in 1: num_images){
-      df.t = df[df$Time== k,]
+      df.t = df[df$Time== times[k],]
       df.t = df.t[order(df.t$Dist),]      ## sort distance
       # count object
       if(mean(df.t$X) == 0 & mean(df.t$Y) == 0){
@@ -154,15 +161,16 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
       }
       raduis <- df.t$Dist       # collect Distance
       theta <-  df.t$Theta      # collect angle
+      sizes[[k]] <- df.t$Area   # cell sizes, same order as raduis
       df.com <- cbind(raduis,theta)
       df.row = cbind.fill(df.row,df.com)
     }
     df.obj= as.vector(t(df.obj))    # conver object data.frame to vector
     print(" Step2 : Data Converted to Plotly format >>>>>>>>>>>>>>")
-    return (list(v1=df.row,v2=df.obj,v3= num_images,v4= max.r,v5=min.r,v6 = refLine, v7=dRLS))
+    return (list(v1=df.row,v2=df.obj,v3= num_images,v4= max.r,v5=min.r,v6 = refLine, v7=dRLS, v8=sizes))
   }
   ################### Apply plotly plot  ##################
-  p2p <- function (df.c2r,title,cSize,aAdjust,zeroAdjust,track,RLS){
+  p2p <- function (df.c2r,title,aAdjust,zeroAdjust,track,RLS){
     df.rt= df.c2r$v1       # raduis and theta
     df.obj= df.c2r$v2      # total object
     num_images= df.c2r$v3  # total image
@@ -170,11 +178,12 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
     mixD= df.c2r$v5        # min distance
     refLine <- df.c2r$v6
     rls= df.c2r$v7
+    sizes= df.c2r$v8
     print(" Step3: Preparing for Plot >>>>>>>>>>>>>>>>>>>>>>>>>>>>")
     #####################  Generat Polar Plot #####################
     p <- plot_ly(
       type = 'scatterpolargl',
-      mode = 'markers_line'
+      mode = 'markers'
     )
     ######################## Zero-line Plot ######################
     p <- add_trace(
@@ -184,7 +193,7 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
       theta = c(seq(1, 360, by=1)),
       name = paste('refLine:','\n'),
       line = list(
-        size = 1,
+        width = 1,
         color=  'rgb(255,0,0)'  ),
       marker = list(
         color = 'rgb(255,0,0)',
@@ -275,41 +284,37 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
       p <- add_trace(
         p,
         mode= 'lines+markers',
-        r = zeroAdjust+df.rt[,j],
-        theta = df.rt[,k],
+        r = zeroAdjust+df.rt[seq_along(sizes[[i]]),j],
+        theta = df.rt[seq_along(sizes[[i]]),k],
         name = paste('t:',i,'\n','C:',df.obj[i]),  # tm  : Time Frame , Cell : Number of Cells
         line = list(
-          size = 0.2,
+          width = 0.2,
           color= c),
         marker = list(
           color =  s,
-          size = cSize[i] * aAdjust,
+          size = sizes[[i]] * aAdjust,
           line = list(
             color = c
           ),
-          opacity = 10,
-          showlegend = F,
-          line = c)
+          opacity = 1)
       )
       j <- j + 2
       k <- k + 2
     }
     ###################### RLS Plot (out layer) #######################
     if(isTRUE(RLS)){
+      rls <- rls[!is.na(rls)]
       p <- add_trace(
         p,
         mode= 'markers',
-        r = as.list(rep(5+maxD+zeroAdjust, 360)),
-        theta = c(rls),
+        r = rep(5+maxD+zeroAdjust, length(rls)),
+        theta = rls,
         name = paste('RLS (star):','\n'),
-        line = list(
-          size = 1,
-          color=  'rgb(50,50,50)'  ),
         marker = list(
           color = 'rgb(255,0,0)',
           symbol= "star",           # display as STAR
           size = 10,
-          opacity = 10)
+          opacity = 1)
       )
     }
     print(" Step4: Preparing for layout >>>>>>>>>>>>>>>>>>>>>>>>>>")
@@ -318,7 +323,7 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
       p,
       title =  paste('>      <', title ),
       showlegend = T,
-      paper_bgcolor = "rgb(256, 256, 256)",  #  outside color
+      paper_bgcolor = "rgb(255, 255, 255)",  #  outside color
       polar = list(
         bgcolor = "rgb(200, 200, 200)",     #   polar background color
         angularaxis = list(
@@ -338,7 +343,7 @@ uPolar <- function(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=N
   }
   df.t2d <- t2d(df)
   df.c2r <- c2r(df.t2d,refPoint,refLine)
-  p<- p2p(df.c2r,title,cSize,aAdjust,zeroAdjust,track,RLS)
+  p<- p2p(df.c2r,title,aAdjust,zeroAdjust,track,RLS)
   print(" Step5: Finializing the Plot >>>>>>>>>>>>>>>>>>>>>>>>>>")
   p
 }

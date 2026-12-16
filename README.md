@@ -40,25 +40,21 @@
 
 install.packages("devtools")
 
-devtools::install.packages(c("dplyr,plotly,plyr"))
+install.packages(c("plotly","plyr"))
 
 devtools::install_github("merang/uPolar/uPolar")  
 
 
 ## How to run : 
 
-library(dplyr)
-
-library(plotly)
-
-library(plyr)
+library(uPolar)
 
 ### Load data
 df= read.csv("../data/BC8_tp10_TpTmXYAreaRLS.csv")
 
 ### uPolar function 
 
-uPolar(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=1,zeroAdjust= NULL,track = FALSE,RLS= FALSE)
+uPolar(df,refPoint=NULL,title=NULL,refLine=NULL,Area=FALSE,aAdjust=NULL,zeroAdjust= NULL,track = FALSE,RLS= FALSE)
 
 
 
