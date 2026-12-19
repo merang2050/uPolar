@@ -131,3 +131,20 @@ def test_presets_load_and_register_alias(tmp_path):
         assert isinstance(cfg, PipelineConfig)
     cfg = PipelineConfig.model_validate({"io": {"path": "x"}, "register": {"enabled": False}})
     assert cfg.registration.enabled is False
+
+
+# ---------------------------------------------------------------- trap structure exclusion
+def test_drop_structure_removes_pillars_keeps_cell():
+    from upolar_prep.roi import drop_structure, structure_mask
+    tpl = np.zeros((20, 30), np.int32)
+    tpl[5:15, 2:8] = 1                                          # left pillar
+    tpl[5:15, 22:28] = 2                                        # right pillar
+    r = ROI(1, 0, 0, 24, 34, tpl_offset=(2, 2))                 # ROI has a 2 px margin around the template
+    m = structure_mask(tpl, r, dilate=1)
+    assert m[7, 4] and not m[12, 17]
+    lab = np.zeros((1, 24, 34), np.int32)
+    lab[0, 7:17, 4:10] = 1                                      # pillar found as an object
+    lab[0, 9:15, 14:20] = 2                                     # cell in the gate
+    lab[0, 7:12, 10:14] = 3                                     # cell touching a pillar, mostly off it
+    out = drop_structure(lab, m, 0.5)
+    assert set(np.unique(out)) == {0, 2, 3}

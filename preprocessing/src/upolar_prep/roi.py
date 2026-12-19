@@ -17,6 +17,7 @@ class ROI:
     x1: int
     ref_point: Optional[tuple[float, float]] = None   # (y, x) inside the ROI
     score: Optional[float] = None
+    tpl_offset: Optional[tuple[int, int]] = None      # (y, x) of the template's top-left corner inside the ROI
 
     @property
     def slices(self):
@@ -55,12 +56,49 @@ def find_traps(frame: np.ndarray, template: np.ndarray, threshold: float = 0.6,
     for y, x in peaks:
         y0, x0 = max(0, y - margin), max(0, x - margin)
         y1, x1 = min(H, y + th + margin), min(W, x + tw + margin)
-        rois.append(ROI(0, int(y0), int(x0), int(y1), int(x1), score=float(ncc[y, x])))
+        rois.append(ROI(0, int(y0), int(x0), int(y1), int(x1), score=float(ncc[y, x]),
+                        tpl_offset=(int(y - y0), int(x - x0))))
     row_h = th / 2                                              # group into rows, then sort by x
     rois.sort(key=lambda r: (round(r.y0 / row_h), r.x0))
     for i, r in enumerate(rois, 1):
         r.id = i
     return rois
+
+
+def load_template(path) -> np.ndarray:
+    import imageio.v3 as iio
+    tpl = np.asarray(iio.imread(path), np.float32)
+    return tpl.mean(-1) if tpl.ndim == 3 else tpl
+
+
+def structure_mask(tpl_labels: np.ndarray, r: ROI, dilate: int = 2) -> np.ndarray:
+    """Mask, in ROI coordinates, of what the segmenter finds in the empty template (trap pillars)."""
+    from scipy import ndimage as ndi
+    m = np.zeros(r.shape, bool)
+    oy, ox = r.tpl_offset or (0, 0)
+    th, tw = tpl_labels.shape
+    ys, xs = slice(max(0, oy), min(r.shape[0], oy + th)), slice(max(0, ox), min(r.shape[1], ox + tw))
+    m[ys, xs] = tpl_labels[ys.start - oy:ys.stop - oy, xs.start - ox:xs.stop - ox] > 0
+    return ndi.binary_dilation(m, iterations=dilate) if dilate and m.any() else m
+
+
+def drop_structure(masks: np.ndarray, structure: np.ndarray, max_overlap: float = 0.5) -> np.ndarray:
+    """Remove labels whose pixels lie mostly (> max_overlap) on the static trap structure."""
+    if not structure.any():
+        return masks
+    out = masks.copy()
+    for t in range(out.shape[0]):
+        lab = out[t]
+        n = int(lab.max())
+        if n == 0:
+            continue
+        tot = np.bincount(lab.ravel(), minlength=n + 1)
+        on = np.bincount(lab[structure].ravel(), minlength=n + 1)
+        bad = np.flatnonzero((tot > 0) & (on > max_overlap * tot))
+        bad = bad[bad > 0]
+        if bad.size:
+            lab[np.isin(lab, bad)] = 0
+    return out
 
 
 def make_rois(frame: np.ndarray, cfg) -> list[ROI]:
@@ -75,9 +113,7 @@ def make_rois(frame: np.ndarray, cfg) -> list[ROI]:
     elif cfg.mode == "template":
         if not cfg.template_path:
             raise ValueError("roi.template_path is required for mode=template")
-        import imageio.v3 as iio
-        tpl = np.asarray(iio.imread(cfg.template_path), np.float32)
-        tpl = tpl.mean(-1) if tpl.ndim == 3 else tpl
+        tpl = load_template(cfg.template_path)
         rois = find_traps(frame, tpl, cfg.match_threshold, cfg.min_distance, cfg.margin)
     else:
         raise ValueError(cfg.mode)

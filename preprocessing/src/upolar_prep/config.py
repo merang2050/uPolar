@@ -40,6 +40,9 @@ class ROIConfig(BaseModel):
     ref_frame: int = 0                                   # frame used to find traps (after registration)
     ref_point: Optional[tuple[float, float]] = None      # (y, x) reference point inside each ROI, e.g. trap gate
     margin: int = 0                                      # extra pixels around each detected trap
+    exclude_structure: Optional[float] = 0.5             # template mode: drop objects lying more than this fraction
+                                                         # on what the segmenter finds in the empty template
+                                                         # (the trap pillars); null keeps them
 
 
 class SegmentConfig(BaseModel):

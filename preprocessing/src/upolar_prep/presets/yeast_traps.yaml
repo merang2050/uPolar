@@ -10,11 +10,14 @@ roi:
   mode: template               # find traps by matching an image of one empty trap
   template_path: CHANGE_ME_template.tif
   match_threshold: 0.6
+  exclude_structure: 0.5       # drop objects lying mostly on the trap pillars (found in the empty template)
   ref_point: [18, 30]          # (y, x) of the trap gate inside the trap crop -> ref_dist column
 segment:
-  backend: cellpose             # cellpose (default) | auto: pick model + scale per movie | musam2 | instanseg | stardist
-  upsample: 4                  # yeast cells are ~8 px; models expect ~30 px (auto picks the scale itself)
+  backend: musam2              # μSAM2 APG: on ~8 px yeast cells it matched an earlier pipeline far better
+  musam2_mode: apg             # than Cellpose-SAM (Beacon-8: 81-89 % vs 55-70 % of frames; see README)
+  upsample: 6                  # cells are ~8 px; models expect ~30 px (×4 and ×8 were no better)
   min_area: 6                  # original px
+  max_area: 400                # original px; removes pillar + background blobs (real cells stay < ~250 px)
 link:
   backend: hungarian
   max_distance: 6
