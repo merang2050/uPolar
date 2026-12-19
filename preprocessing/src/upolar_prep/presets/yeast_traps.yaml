@@ -12,8 +12,8 @@ roi:
   match_threshold: 0.6
   ref_point: [18, 30]          # (y, x) of the trap gate inside the trap crop -> ref_dist column
 segment:
-  backend: auto                 # auto: pick model + scale per movie | cellpose | musam2 | instanseg | stardist
-  upsample: 1                  # auto adds upsampled variants when objects are small (< 15 px)
+  backend: cellpose             # cellpose (default) | auto: pick model + scale per movie | musam2 | instanseg | stardist
+  upsample: 4                  # yeast cells are ~8 px; models expect ~30 px (auto picks the scale itself)
   min_area: 6                  # original px
 link:
   backend: hungarian

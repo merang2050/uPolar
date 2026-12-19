@@ -9,8 +9,9 @@ read -> drift correction -> regions (whole field / grid / traps) -> model select
      -> features (X, Y, Area, intensity) -> tracking + lineage -> divisions (RLS) -> QC -> uPolar CSV
 ```
 
-No intensity thresholds are used for segmentation. With `backend: auto` the model and its scale are chosen per
-movie from the images themselves (see *Model selection*).
+No intensity thresholds are used for segmentation. The default back-end is Cellpose-SAM, the most accurate model
+in our benchmark. With `backend: auto` the model and its scale are instead chosen per movie from the images
+themselves (see *Model selection*).
 
 ## Install
 
@@ -50,7 +51,7 @@ io:
   frame_interval_min: 9
   pixel_size_um: 0.65          # optional; read from metadata when the file has it
 register: {enabled: false}     # turn on for stage drift
-segment: {backend: auto, min_area: 100}
+segment: {backend: cellpose, min_area: 100}
 link: {backend: trackastra, division_style: split}
 export: {out_dir: out, prefix: movie, write_masks: true}
 ```

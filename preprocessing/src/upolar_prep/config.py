@@ -43,7 +43,7 @@ class ROIConfig(BaseModel):
 
 
 class SegmentConfig(BaseModel):
-    backend: Literal["auto", "cellpose", "musam2", "instanseg", "stardist"] = "auto"   # auto: choose per movie
+    backend: Literal["auto", "cellpose", "musam2", "instanseg", "stardist"] = "cellpose"   # Cellpose-SAM (most accurate on CTC); auto: choose per movie
     model: Optional[str] = None                 # musam2: hvit_t_cells | cellpose: cpsam_v2 |
                                                 # instanseg: fluorescence_nuclei_and_cells | stardist: 2D_versatile_fluo
     instanseg_target: Literal["nuclei", "cells"] = "cells"

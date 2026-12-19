@@ -9,7 +9,7 @@ roi:
   mode: full                   # full | grid | manual
   ref_point: null              # (y, x); null = uPolar's refPoint argument decides
 segment:
-  backend: auto                 # auto: pick model + scale per movie | cellpose | musam2 | instanseg | stardist
+  backend: cellpose             # cellpose (default) | auto: pick model + scale per movie | musam2 | instanseg | stardist
   min_area: 20
 link:
   backend: hungarian           # hungarian | trackastra
