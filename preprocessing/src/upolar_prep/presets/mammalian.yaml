@@ -1,0 +1,25 @@
+# Mammalian cells (mouse / human lines), whole field of view or manual ROIs.
+io:
+  path: CHANGE_ME.tif
+  pixel_size_um: null
+  frame_interval_min: null
+register:
+  enabled: false               # sparse moving cells fool phase correlation; enable for real stage drift
+roi:
+  mode: full                   # full | grid | manual
+  ref_point: null              # (y, x); null = uPolar's refPoint argument decides
+segment:
+  backend: auto                 # auto: pick model + scale per movie | cellpose | musam2 | instanseg | stardist
+  min_area: 20
+link:
+  backend: hungarian           # hungarian | trackastra
+  max_distance: 15
+  max_gap: 1
+  division_style: split        # parent ends, two daughters (CTC convention)
+  parent_max_distance: 20
+divisions:
+  method: lineage
+  count: all
+export:
+  out_dir: out_mammalian
+  prefix: field

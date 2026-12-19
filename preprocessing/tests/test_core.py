@@ -1,0 +1,133 @@
+"""Fast CPU tests for the parts of upolar_prep that need no segmentation model.
+
+Run:  pytest -q preprocessing/tests
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import ndimage as ndi
+
+from upolar_prep import divisions, export, register
+from upolar_prep.adaptive import scoring
+from upolar_prep.config import DivisionConfig, LinkConfig, PipelineConfig, load_config
+from upolar_prep.io import read_movie
+from upolar_prep.link import HungarianLinker
+from upolar_prep.roi import ROI
+
+
+# ---------------------------------------------------------------- export (uPolar contract)
+def _feats(rows):
+    return pd.DataFrame(rows, columns=["frame", "X", "Y", "Area", "RLS", "track_id", "parent_id", "generation",
+                                       "is_mother", "mean_intensity", "qc_flag"])
+
+
+def test_export_time_is_one_based_and_complete_with_sentinels():
+    df = _feats([[0, 5, 5, 30, 0, 1, 0, 0, True, 1.0, ""],
+                 [2, 6, 5, 32, 1, 1, 0, 0, True, 1.0, ""]])          # frame 1 empty
+    up = export.to_upolar(df, T=4, roi=ROI(1, 0, 0, 10, 10, ref_point=(5, 5)), pixel_size_um=0.5,
+                          frame_interval_min=10)
+    assert list(up.columns) == export.UPOLAR_COLUMNS
+    assert sorted(up["Time"].unique()) == [1, 2, 3, 4]
+    empty = up[up["Time"].isin([2, 4])]
+    assert (empty[["X", "Y", "Area"]] == 0).all().all()
+    assert up["RLS"].dtype.kind == "i" and up["RLS"].sum() == 1
+    assert up.loc[up["Time"] == 3, "time_min"].iloc[0] == 20
+    assert up.loc[up["Time"] == 1, "Area_um2"].iloc[0] == pytest.approx(7.5)
+
+
+def test_export_all_empty_movie():
+    up = export.to_upolar(_feats([]), T=3, roi=ROI(1, 0, 0, 10, 10))
+    assert len(up) == 3 and (up["Area"] == 0).all()
+
+
+# ---------------------------------------------------------------- drift correction
+def test_drift_recovers_known_shifts():
+    rng = np.random.default_rng(0)
+    base = ndi.gaussian_filter(rng.random((128, 128)), 2).astype(np.float32)
+    true = np.array([[0, 0], [1.5, -2.25], [3.0, 1.0], [-2.5, 4.0]])
+    stack = np.stack([ndi.shift(base, s, order=3, mode="reflect") for s in true])
+    est = register.estimate_drift(stack, reference="first", upsample=20, max_shift_px=20)
+    assert np.abs(est + true).max() < 0.3                     # returned shift moves each frame back onto frame 0
+    fixed = register.apply_drift(stack, est)
+    c = slice(10, -10)
+    assert np.abs(fixed[3][c, c] - base[c, c]).mean() < 0.1 * np.abs(stack[3][c, c] - base[c, c]).mean()
+
+
+# ---------------------------------------------------------------- linking
+def _two_cells_one_split(T=8, split_at=4):
+    rows = []
+    for t in range(T):
+        rows.append(dict(frame=t, label=1, X=20 + t, Y=20.0, Area=100))             # steady cell
+        if t < split_at:
+            rows.append(dict(frame=t, label=2, X=60.0, Y=60 + t, Area=120))
+        else:                                                                       # splits into two
+            rows.append(dict(frame=t, label=2, X=55.0, Y=60 + t, Area=60))
+            rows.append(dict(frame=t, label=3, X=65.0, Y=60 + t, Area=60))
+    return pd.DataFrame(rows)
+
+
+def test_hungarian_split_division():
+    cfg = LinkConfig(max_distance=10, max_gap=1, division_style="split", parent_max_distance=15)
+    out = HungarianLinker(cfg)(None, None, _two_cells_one_split())
+    steady = out[out["label"] == 1]["track_id"].unique()
+    assert len(steady) == 1                                    # one unbroken track
+    kids = out[(out["frame"] >= 4) & (out["label"] != 1)]
+    assert kids["track_id"].nunique() == 2                     # two daughters
+    parent = out[(out["frame"] == 3) & (out["label"] == 2)]["track_id"].iloc[0]
+    assert set(kids["parent_id"]) == {parent}                  # both point to the parent
+    assert out[out["track_id"] == parent]["frame"].max() == 3  # parent ends before the split
+
+
+def test_lineage_division_flag_lands_on_split_frame():
+    link = HungarianLinker(LinkConfig(max_distance=10, division_style="split", parent_max_distance=15))
+    df = link(None, None, _two_cells_one_split())
+    df, ev = divisions.annotate(df, 8, DivisionConfig(method="lineage"))
+    assert [f for f, _ in ev] == [4]
+    assert df.groupby("frame")["RLS"].max().to_dict()[4] == 1
+    assert df["RLS"].sum() >= 1
+
+
+# ---------------------------------------------------------------- scoring used by the model selector
+def test_scoring_basics():
+    a = np.zeros((40, 40), int); a[5:15, 5:15] = 1; a[20:30, 20:30] = 2
+    assert scoring.ars_fg(a, a) == pytest.approx(1.0)
+    assert scoring.matched_iou(a, np.zeros_like(a)) == []
+    m = scoring.matched_iou(a, np.where(a == 2, 7, 0))
+    assert m == [(2, 7, 1.0)]
+    img = np.random.default_rng(0).random((32, 32)).astype(np.float32)
+    assert scoring.perturb(img, np.random.default_rng(1)).shape == img.shape
+
+
+# ---------------------------------------------------------------- I/O and config
+def test_folder_pattern_selects_one_channel(tmp_path):
+    import imageio.v3 as iio
+    for t in range(3):
+        for w, v in ((0, 100), (1, 900)):
+            iio.imwrite(tmp_path / f"x_t{t:05d}_w0{w}.png", np.full((8, 8), v + t, np.uint16))
+    mv = read_movie(str(tmp_path), pattern="*_w00.png")
+    assert mv.data.shape == (3, 8, 8)
+    assert mv.data[:, 0, 0].tolist() == [100, 101, 102]
+    with pytest.raises(FileNotFoundError):
+        read_movie(str(tmp_path), pattern="*_w05.png")
+
+
+def test_tiff_stack_and_max_frames(tmp_path):
+    import tifffile
+    tifffile.imwrite(tmp_path / "m.tif", np.arange(5 * 16 * 16, dtype=np.uint16).reshape(5, 16, 16))
+    mv = read_movie(str(tmp_path / "m.tif"), max_frames=2)
+    assert mv.data.shape == (2, 16, 16)
+    assert mv.pixel_size_um is None                            # no unit in the file: not guessed
+
+
+def test_presets_load_and_register_alias(tmp_path):
+    from importlib.resources import files
+    for name in ("mammalian.yaml", "yeast_traps.yaml"):
+        text = (files("upolar_prep") / "presets" / name).read_text().replace("CHANGE_ME", str(tmp_path / "x"))
+        p = tmp_path / name
+        p.write_text(text)
+        cfg = load_config(p)
+        assert isinstance(cfg, PipelineConfig)
+    cfg = PipelineConfig.model_validate({"io": {"path": "x"}, "register": {"enabled": False}})
+    assert cfg.registration.enabled is False

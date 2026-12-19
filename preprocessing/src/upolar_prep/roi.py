@@ -1,0 +1,86 @@
+"""Regions of interest: whole field, grid, manual boxes, or traps found by template matching."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+from skimage.feature import match_template, peak_local_max
+
+
+@dataclass
+class ROI:
+    id: int
+    y0: int
+    x0: int
+    y1: int
+    x1: int
+    ref_point: Optional[tuple[float, float]] = None   # (y, x) inside the ROI
+    score: Optional[float] = None
+
+    @property
+    def slices(self):
+        return slice(self.y0, self.y1), slice(self.x0, self.x1)
+
+    @property
+    def shape(self):
+        return self.y1 - self.y0, self.x1 - self.x0
+
+
+def full_field(shape) -> list[ROI]:
+    return [ROI(1, 0, 0, shape[0], shape[1])]
+
+
+def grid(shape, rows: int, cols: int) -> list[ROI]:
+    H, W = shape
+    ys = np.linspace(0, H, rows + 1).astype(int)
+    xs = np.linspace(0, W, cols + 1).astype(int)
+    return [ROI(r * cols + c + 1, ys[r], xs[c], ys[r + 1], xs[c + 1])
+            for r in range(rows) for c in range(cols)]
+
+
+def find_traps(frame: np.ndarray, template: np.ndarray, threshold: float = 0.6,
+               min_distance: Optional[int] = None, margin: int = 0) -> list[ROI]:
+    """Locate every copy of `template` (one empty trap) in `frame` by normalised cross-correlation.
+
+    ROIs are numbered row by row (top-to-bottom, then left-to-right), which keeps trap numbers stable
+    between experiments imaged on the same chip layout.
+    """
+    th, tw = template.shape
+    ncc = match_template(frame.astype(np.float32), template.astype(np.float32), pad_input=False)
+    md = min_distance or max(1, min(th, tw) // 2)
+    peaks = peak_local_max(ncc, min_distance=md, threshold_abs=threshold, exclude_border=False)
+    H, W = frame.shape
+    rois = []
+    for y, x in peaks:
+        y0, x0 = max(0, y - margin), max(0, x - margin)
+        y1, x1 = min(H, y + th + margin), min(W, x + tw + margin)
+        rois.append(ROI(0, int(y0), int(x0), int(y1), int(x1), score=float(ncc[y, x])))
+    row_h = th / 2                                              # group into rows, then sort by x
+    rois.sort(key=lambda r: (round(r.y0 / row_h), r.x0))
+    for i, r in enumerate(rois, 1):
+        r.id = i
+    return rois
+
+
+def make_rois(frame: np.ndarray, cfg) -> list[ROI]:
+    if cfg.mode == "full":
+        rois = full_field(frame.shape)
+    elif cfg.mode == "grid":
+        if not cfg.grid_shape:
+            raise ValueError("roi.grid_shape is required for mode=grid")
+        rois = grid(frame.shape, *cfg.grid_shape)
+    elif cfg.mode == "manual":
+        rois = [ROI(i, *b) for i, b in enumerate(cfg.rois, 1)]
+    elif cfg.mode == "template":
+        if not cfg.template_path:
+            raise ValueError("roi.template_path is required for mode=template")
+        import imageio.v3 as iio
+        tpl = np.asarray(iio.imread(cfg.template_path), np.float32)
+        tpl = tpl.mean(-1) if tpl.ndim == 3 else tpl
+        rois = find_traps(frame, tpl, cfg.match_threshold, cfg.min_distance, cfg.margin)
+    else:
+        raise ValueError(cfg.mode)
+    for r in rois:
+        r.ref_point = tuple(cfg.ref_point) if cfg.ref_point else None
+    return rois

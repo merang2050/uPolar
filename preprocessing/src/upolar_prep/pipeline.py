@@ -1,0 +1,96 @@
+"""End-to-end run: read -> register -> ROIs -> segment -> features -> link -> divisions -> QC -> export."""
+from __future__ import annotations
+
+import json
+import platform
+import time
+from importlib import metadata
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import divisions, export, features, qc, register, roi
+from .io import read_movie
+from .link import make_linker
+from .segment import make_segmenter
+
+
+def _versions():
+    out = {"python": platform.python_version()}
+    for p in ("upolar-prep", "numpy", "scikit-image", "scipy", "pandas", "torch", "micro_sam", "cellpose",
+              "trackastra", "tifffile"):
+        try:
+            out[p] = metadata.version(p)
+        except metadata.PackageNotFoundError:
+            pass
+    return out
+
+
+def run(cfg, log=print) -> dict:
+    t0 = time.time()
+    out = Path(cfg.export.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    mv = read_movie(cfg.io.path, cfg.io.channel, cfg.io.pixel_size_um, cfg.io.frame_interval_min, cfg.io.max_frames,
+                    scene=cfg.io.scene, z_mode=cfg.io.z_mode, z_plane=cfg.io.z_plane, pattern=cfg.io.pattern)
+    stack = mv.data
+    T = stack.shape[0]
+    log(f"read {mv.source}: {stack.shape} (T, Y, X), pixel {mv.pixel_size_um} µm, interval {mv.frame_interval_min} min")
+
+    shifts = None
+    rc = cfg.registration
+    if rc.enabled and T > 1:
+        shifts = register.estimate_drift(stack, rc.reference, rc.upsample, rc.max_shift_px, tuple(rc.bandpass))
+        stack = register.apply_drift(stack, shifts)
+        log(f"registered: max cumulative drift {np.abs(shifts).max():.2f} px")
+
+    rois = roi.make_rois(stack[min(cfg.roi.ref_frame, T - 1)], cfg.roi)
+    log(f"{len(rois)} ROI(s) ({cfg.roi.mode})")
+
+    selection = None
+    if cfg.segment.backend == "auto":
+        from .adaptive.selector import select
+        crops = [stack[:, r.slices[0], r.slices[1]] for r in rois]
+        seg_cfg, selection = select(crops, cfg.segment, mv.pixel_size_um, cfg.segment.auto_probe_frames,
+                                    cfg.segment.auto_perturbations, cfg.segment.auto_include_specialists,
+                                    cfg.segment.auto_candidates, log=log, probe_size=cfg.segment.auto_probe_size)
+    else:
+        seg_cfg = cfg.segment
+    seg = make_segmenter(seg_cfg, mv.pixel_size_um)
+    linker = make_linker(cfg.link, cfg.segment.device)
+    combined, summary = [], []
+    for r in rois:
+        crop = stack[:, r.slices[0], r.slices[1]]
+        masks = seg.segment_stack(crop)
+        feats = features.extract(masks, crop)
+        tracked = linker(masks, crop, feats) if len(feats) else feats.assign(track_id=[], parent_id=[])
+        annotated, events = divisions.annotate(tracked, T, cfg.divisions)
+        flagged = qc.flag(annotated, shifts, cfg.qc)
+        up = export.to_upolar(flagged, T, r, mv.pixel_size_um, mv.frame_interval_min)
+        name = f"{cfg.export.prefix}_roi{r.id:03d}"
+        up.to_csv(out / f"{name}.csv", index=False)
+        if cfg.export.legacy_utc:
+            export.to_legacy_utc(up).to_csv(out / f"{name}_legacy.csv", index=False)
+        if cfg.export.write_masks:
+            import tifffile
+            tifffile.imwrite(out / f"{name}_masks.tif", masks, compression="zlib")
+        combined.append(up)
+        n_tracks = int(up["track_id"].dropna().nunique())
+        summary.append({"roi": r.id, "box_yxyx": [r.y0, r.x0, r.y1, r.x1], "ref_point": r.ref_point,
+                        "match_score": r.score, "n_detections": int((up["Area"] > 0).sum()),
+                        "n_tracks": n_tracks, "n_divisions": len(events),
+                        "division_frames": [f + 1 for f, _ in events],
+                        "empty_frames": int((up["Area"] == 0).sum())})
+        log(f"  ROI {r.id}: {summary[-1]['n_detections']} detections, {n_tracks} tracks, {len(events)} divisions")
+
+    all_df = pd.concat(combined, ignore_index=True) if combined else pd.DataFrame()
+    all_df.to_csv(out / f"{cfg.export.prefix}_all.csv", index=False)
+    manifest = {"config": cfg.model_dump(by_alias=True), "versions": _versions(), "input_shape": list(mv.data.shape),
+                "pixel_size_um": mv.pixel_size_um, "frame_interval_min": mv.frame_interval_min,
+                "drift_px": None if shifts is None else shifts.round(3).tolist(), "rois": summary,
+                "segmentation_selection": selection,
+                "runtime_s": round(time.time() - t0, 2)}
+    (out / f"{cfg.export.prefix}_manifest.json").write_text(json.dumps(manifest, indent=1, default=str))
+    log(f"done in {manifest['runtime_s']} s -> {out}")
+    return manifest

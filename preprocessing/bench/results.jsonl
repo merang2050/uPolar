@@ -1,0 +1,19 @@
+{"backend": "cpsam_v2", "device": "cuda", "image": "nuclei_512", "shape": [512, 512], "sec": 1.09, "peak_alloc_MiB": 699, "peak_reserved_MiB": 1880, "n_objects": 333}
+{"backend": "cpsam_v2", "device": "cuda", "image": "nuclei_1024", "shape": [1024, 1024], "sec": 3.03, "peak_alloc_MiB": 699, "peak_reserved_MiB": 1882, "n_objects": 1330}
+{"backend": "cpsam_v2", "device": "cuda", "image": "trap_mosaic_960", "shape": [960, 960], "sec": 2.98, "peak_alloc_MiB": 699, "peak_reserved_MiB": 1882, "n_objects": 33}
+{"backend": "musam2_ais", "device": "cuda", "image": "nuclei_512", "shape": [512, 512], "sec": 0.2, "peak_alloc_MiB": 996, "peak_reserved_MiB": 1512, "n_objects": 315}
+{"backend": "musam2_ais", "device": "cuda", "image": "nuclei_1024", "shape": [1024, 1024], "sec": 1.24, "peak_alloc_MiB": 994, "peak_reserved_MiB": 1376, "n_objects": 1182}
+{"backend": "musam2_ais", "device": "cuda", "image": "trap_mosaic_960", "shape": [960, 960], "sec": 1.21, "peak_alloc_MiB": 994, "peak_reserved_MiB": 1378, "n_objects": 30}
+{"backend": "musam2_apg", "device": "cuda", "image": "nuclei_512", "shape": [512, 512], "sec": 2.67, "peak_alloc_MiB": 2097, "peak_reserved_MiB": 2772, "n_objects": 322}
+{"backend": "musam2_apg", "device": "cuda", "error": "RunnerError", "detail": "4 block(s) failed in 'stitch-segment': [0, 1, 2, 3]. First error: OutOfMemoryError('CUDA out of memory. Tried to allocate 512.00 MiB. GPU 0 has a total capacity of 3.68 GiB of which 251.25 MiB is free. Including non-PyTorch memory, this process has 3.28 GiB memory in use. Of the allocated memory 1.6"}
+{"backend": "musam2_track", "device": "cuda", "image": "timeseries_10x512", "shape": [10, 512, 512], "sec": 4.12, "peak_alloc_MiB": 996, "peak_reserved_MiB": 1546, "n_objects": 360}
+{"backend": "cpsam", "device": "cuda", "image": "nuclei_512", "shape": [512, 512], "sec": 1.04, "peak_alloc_MiB": 699, "peak_reserved_MiB": 1880, "n_objects": 330}
+{"backend": "cpsam", "device": "cuda", "image": "nuclei_1024", "shape": [1024, 1024], "sec": 3.05, "peak_alloc_MiB": 699, "peak_reserved_MiB": 1882, "n_objects": 1321}
+{"backend": "cpsam", "device": "cuda", "image": "trap_mosaic_960", "shape": [960, 960], "sec": 2.92, "peak_alloc_MiB": 699, "peak_reserved_MiB": 1882, "n_objects": 32}
+{"backend": "cpdino", "device": "cuda", "error": "NameError", "detail": "name 'dinov3_vitl16' is not defined"}
+{"backend": "musam2_apg_tiled", "device": "cuda", "image": "nuclei_512", "shape": [512, 512], "sec": 4.95, "peak_alloc_MiB": 2075, "peak_reserved_MiB": 3236, "n_objects": 323}
+{"backend": "musam2_apg_tiled", "device": "cuda", "image": "nuclei_1024", "shape": [1024, 1024], "sec": 17.33, "peak_alloc_MiB": 2093, "peak_reserved_MiB": 3238, "n_objects": 1279}
+{"backend": "musam2_apg_tiled", "device": "cuda", "image": "trap_mosaic_960", "shape": [960, 960], "sec": 2.27, "peak_alloc_MiB": 995, "peak_reserved_MiB": 3238, "n_objects": 32}
+{"backend": "cpsam_v2", "device": "cpu", "image": "nuclei_512", "shape": [512, 512], "sec": 405.43, "peak_alloc_MiB": null, "peak_reserved_MiB": null, "n_objects": 333}
+{"backend": "musam2_ais", "device": "cpu", "image": "nuclei_512", "shape": [512, 512], "sec": 3.07, "peak_alloc_MiB": null, "peak_reserved_MiB": null, "n_objects": 314}
+{"backend": "musam2_ais", "device": "cpu", "image": "trap_mosaic_960", "shape": [960, 960], "sec": 15.02, "peak_alloc_MiB": null, "peak_reserved_MiB": null, "n_objects": 30}

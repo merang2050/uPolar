@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "upolar-prep"
+version = "0.1.0"
+description = "Segment, track and detect divisions in time-lapse microscopy; export CSVs for the uPolar R package"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy", "scipy", "pandas", "scikit-image>=0.22", "tifffile", "imageio",
+  "pyyaml", "pydantic>=2", "typer", "PyWavelets",
+]
+
+[project.optional-dependencies]
+musam2 = ["micro_sam==2.0.2"]          # pulls torch, sam2, trackastra, napari
+cellpose = ["cellpose>=4.2"]
+trackastra = ["trackastra"]
+nd2 = ["nd2"]
+bioio = ["bioio", "bioio-ome-tiff", "bioio-tifffile", "bioio-nd2", "bioio-lif"]   # all MIT/BSD
+czi = ["bioio-czi"]                   # GPLv3 - optional, never bundled
+test = ["pytest"]
+
+[project.scripts]
+upolar-prep = "upolar_prep.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+upolar_prep = ["presets/*.yaml"]

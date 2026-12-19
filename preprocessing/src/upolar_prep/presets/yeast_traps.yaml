@@ -1,0 +1,33 @@
+# Budding yeast in microfluidic traps (e.g. HYAA chip). One uPolar CSV per trap.
+io:
+  path: CHANGE_ME.tif          # TIFF stack, image folder, .nd2, or bioio-readable file
+  pixel_size_um: null          # µm/px (read from metadata when available)
+  frame_interval_min: 10
+register:
+  enabled: true
+  reference: first
+roi:
+  mode: template               # find traps by matching an image of one empty trap
+  template_path: CHANGE_ME_template.tif
+  match_threshold: 0.6
+  ref_point: [18, 30]          # (y, x) of the trap gate inside the trap crop -> ref_dist column
+segment:
+  backend: auto                 # auto: pick model + scale per movie | cellpose | musam2 | instanseg | stardist
+  upsample: 1                  # auto adds upsampled variants when objects are small (< 15 px)
+  min_area: 6                  # original px
+link:
+  backend: hungarian
+  max_distance: 6
+  max_gap: 1
+  division_style: bud          # mother keeps her identity through each budding
+  parent_max_distance: 12
+divisions:
+  method: area_peaks           # area_peaks (robust RLS) | lineage
+  count: mother
+  peak_distance: 5
+qc:
+  count_jump: 3
+export:
+  out_dir: out_yeast
+  prefix: trap
+  legacy_utc: true
