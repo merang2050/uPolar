@@ -64,7 +64,8 @@ The yeast preset does not use the Cellpose-SAM default. Trapped yeast cells are 
 391-frame trap movie (Beacon-8, 104 traps) Cellpose-SAM at ×4 matched the per-frame cell counts of the earlier
 HSYAA pipeline in only 55-70 % of frames on three reference traps, while μSAM2 APG at ×6 matched 81-89 %. The preset
 also drops objects that lie mostly on the trap pillars (`roi.exclude_structure`, from segmenting the empty-trap
-template) and objects over 400 px (`segment.max_area`). Expect about 1.8 min per trap for 391 frames on a 4 GB GPU.
+template), objects over 400 px (`segment.max_area`) and objects centred more than 10 px from the pillars
+(`roi.trap_margin`, pieces of neighbouring traps at the crop edges). Expect about 1.8 min per trap for 391 frames on a 4 GB GPU.
 
 Multi-dimensional files: `io.channel` selects the channel, `io.scene` the position / scene (`.czi`, `.lif`),
 and z-stacks are reduced to 2D by `io.z_mode: max` (maximum projection) or `plane` with `io.z_plane`.

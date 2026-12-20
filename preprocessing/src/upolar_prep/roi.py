@@ -101,6 +101,32 @@ def drop_structure(masks: np.ndarray, structure: np.ndarray, max_overlap: float 
     return out
 
 
+def keep_in_trap(masks: np.ndarray, tpl_labels: np.ndarray, r: ROI, margin: float) -> np.ndarray:
+    """Keep only labels whose centroid lies within `margin` px of the trap structure's bounding box.
+
+    Removes pieces of neighbouring traps and debris at the edges of each trap crop.
+    """
+    from scipy import ndimage as ndi
+    ys, xs = np.nonzero(tpl_labels)
+    if ys.size == 0:
+        return masks
+    oy, ox = r.tpl_offset or (0, 0)
+    y0, y1 = oy + ys.min() - margin, oy + ys.max() + margin
+    x0, x1 = ox + xs.min() - margin, ox + xs.max() + margin
+    out = masks.copy()
+    for t in range(out.shape[0]):
+        lab = out[t]
+        ids = np.unique(lab)
+        ids = ids[ids > 0]
+        if ids.size == 0:
+            continue
+        c = np.asarray(ndi.center_of_mass(np.ones_like(lab), lab, ids)).reshape(-1, 2)
+        bad = ids[(c[:, 0] < y0) | (c[:, 0] > y1) | (c[:, 1] < x0) | (c[:, 1] > x1)]
+        if bad.size:
+            lab[np.isin(lab, bad)] = 0
+    return out
+
+
 def make_rois(frame: np.ndarray, cfg) -> list[ROI]:
     if cfg.mode == "full":
         rois = full_field(frame.shape)

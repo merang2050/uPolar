@@ -43,6 +43,9 @@ class ROIConfig(BaseModel):
     exclude_structure: Optional[float] = 0.5             # template mode: drop objects lying more than this fraction
                                                          # on what the segmenter finds in the empty template
                                                          # (the trap pillars); null keeps them
+    trap_margin: Optional[float] = None                  # template mode: keep only objects whose centre lies within
+                                                         # this many px of the trap structure (drops neighbours and
+                                                         # debris at the crop edges); null keeps all
 
 
 class SegmentConfig(BaseModel):
@@ -61,6 +64,8 @@ class SegmentConfig(BaseModel):
     device: Literal["auto", "cuda", "cpu"] = "auto"
     upsample: float = 1.0                       # rescale crops before segmentation (small yeast cells: 3-4)
     tile_shape: Optional[tuple[int, int]] = None
+    masks_from: Optional[str] = None            # folder of an earlier run's *_masks.tif: skip segmentation and redo
+                                                # the filtering, tracking, divisions and export
     halo: Optional[tuple[int, int]] = None
     batch_size: int = 8                         # cellpose batch
     min_area: int = 0                           # drop objects smaller than this (original px)

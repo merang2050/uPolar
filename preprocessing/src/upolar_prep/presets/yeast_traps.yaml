@@ -11,6 +11,7 @@ roi:
   template_path: CHANGE_ME_template.tif
   match_threshold: 0.6
   exclude_structure: 0.5       # drop objects lying mostly on the trap pillars (found in the empty template)
+  trap_margin: 10              # keep objects centred within 10 px of the pillars (drops neighbours at crop edges)
   ref_point: [18, 30]          # (y, x) of the trap gate inside the trap crop -> ref_dist column
 segment:
   backend: musam2              # μSAM2 APG: on ~8 px yeast cells it matched an earlier pipeline far better

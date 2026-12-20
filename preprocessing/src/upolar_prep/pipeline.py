@@ -60,21 +60,29 @@ def run(cfg, log=print) -> dict:
     seg = make_segmenter(seg_cfg, mv.pixel_size_um)
     linker = make_linker(cfg.link, cfg.segment.device)
     tpl_labels = None
-    if cfg.roi.mode == "template" and cfg.roi.exclude_structure is not None:
+    if cfg.roi.mode == "template" and (cfg.roi.exclude_structure is not None or cfg.roi.trap_margin is not None):
         tpl_labels = seg.segment_stack(roi.load_template(cfg.roi.template_path)[None])[0]
         log(f"trap structure: {int(len(np.unique(tpl_labels)) - 1)} object(s) in the empty template are excluded")
     combined, summary = [], []
     for r in rois:
         crop = stack[:, r.slices[0], r.slices[1]]
-        masks = seg.segment_stack(crop)
-        if tpl_labels is not None:
+        name = f"{cfg.export.prefix}_roi{r.id:03d}"
+        if cfg.segment.masks_from:                       # reuse an earlier run's masks (same ROIs and prefix)
+            import tifffile
+            masks = tifffile.imread(Path(cfg.segment.masks_from) / f"{name}_masks.tif").astype(np.int32)
+            if masks.shape != crop.shape:
+                raise ValueError(f"{name}: saved masks {masks.shape} do not match the crop {crop.shape}")
+        else:
+            masks = seg.segment_stack(crop)
+        if tpl_labels is not None and cfg.roi.exclude_structure is not None:
             masks = roi.drop_structure(masks, roi.structure_mask(tpl_labels, r), cfg.roi.exclude_structure)
+        if tpl_labels is not None and cfg.roi.trap_margin is not None:
+            masks = roi.keep_in_trap(masks, tpl_labels, r, cfg.roi.trap_margin)
         feats = features.extract(masks, crop)
         tracked = linker(masks, crop, feats) if len(feats) else feats.assign(track_id=[], parent_id=[])
         annotated, events = divisions.annotate(tracked, T, cfg.divisions)
         flagged = qc.flag(annotated, shifts, cfg.qc)
         up = export.to_upolar(flagged, T, r, mv.pixel_size_um, mv.frame_interval_min)
-        name = f"{cfg.export.prefix}_roi{r.id:03d}"
         up.to_csv(out / f"{name}.csv", index=False)
         if cfg.export.legacy_utc:
             export.to_legacy_utc(up).to_csv(out / f"{name}_legacy.csv", index=False)

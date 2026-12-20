@@ -148,3 +148,16 @@ def test_drop_structure_removes_pillars_keeps_cell():
     lab[0, 7:12, 10:14] = 3                                     # cell touching a pillar, mostly off it
     out = drop_structure(lab, m, 0.5)
     assert set(np.unique(out)) == {0, 2, 3}
+
+
+def test_keep_in_trap_drops_edge_objects():
+    from upolar_prep.roi import keep_in_trap
+    tpl = np.zeros((20, 30), np.int32)
+    tpl[5:15, 5:25] = 1                                         # structure box: y 5-14, x 5-24 in template
+    r = ROI(1, 0, 0, 30, 40, tpl_offset=(5, 5))                 # -> y 10-19, x 10-29 in the ROI
+    lab = np.zeros((1, 30, 40), np.int32)
+    lab[0, 12:16, 15:19] = 1                                    # inside the trap
+    lab[0, 5:8, 20:23] = 2                                      # centre y 6: within a 5 px margin
+    lab[0, 26:29, 35:39] = 3                                    # crop corner: outside
+    out = keep_in_trap(lab, tpl, r, margin=5)
+    assert set(np.unique(out)) == {0, 1, 2}
