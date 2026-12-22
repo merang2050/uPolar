@@ -214,3 +214,36 @@ def test_lineage_brightness_check():
     out, info = check_lineage(pd.DataFrame(rows), DivisionConfig(method="lineage", min_daughters=2, mitosis_brightness=1.4))
     assert info["accepted"] == 1 and info["rejected_not_bright"] == 1
     assert set(out.loc[out.parent_id > 0, "parent_id"]) == {1}
+
+
+def _tracks(rows):
+    return pd.DataFrame([dict(frame=f, track_id=t, parent_id=p, X=x, Y=y, Area=a, mean_intensity=i)
+                         for f, t, p, x, y, a, i in rows])
+
+
+def test_close_gaps_joins_moving_track_and_keeps_far_one_apart():
+    from upolar_prep.lineage_fix import close_gaps
+    rows = [(f, 1, 0, 10.0 * f, 0.0, 100, 100) for f in range(5)]            # moves +10 px/frame, lost at 5-6
+    rows += [(f, 2, 0, 10.0 * f + 2, 1.0, 100, 100) for f in range(7, 12)]   # reappears where predicted
+    rows += [(f, 3, 0, 500.0, 500.0, 100, 100) for f in range(0, 4)]         # ends ...
+    rows += [(f, 4, 0, 900.0, 900.0, 100, 100) for f in range(6, 12)]        # ... and an unrelated start far away
+    out, n = close_gaps(_tracks(rows), max_frames=3, max_distance=20)
+    assert n == 1
+    assert set(out.loc[out.frame >= 7, "track_id"]) == {1, 4}
+    assert out.loc[out.track_id == 1, "frame"].tolist() == [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]
+
+
+def test_rejected_split_continues_parent_track():
+    from upolar_prep.divisions import check_lineage
+    rows = [(f, 1, 0, 100.0, 100.0, 100, 100) for f in range(5)]                 # dim parent: split rejected
+    rows += [(f, 2, 1, 102.0, 100.0, 100, 100) for f in range(5, 10)]            # continues right there
+    rows += [(f, 3, 1, 150.0, 100.0, 100, 100) for f in range(5, 10)]            # the other "daughter"
+    rows += [(f, 4, 2, 102.0, 100.0, 100, 300 if f == 12 else 100) for f in range(10, 13)]  # 2's own child
+    rows += [(f, 50 + j, 0, 600.0 + j, 600.0, 100, 100) for f in range(13) for j in range(3)]
+    df = _tracks(rows)
+    cfg = DivisionConfig(method="lineage", min_daughters=2, mitosis_brightness=1.4, continue_rejected=True)
+    out, info = check_lineage(df, cfg)
+    assert info["continued"] == 2
+    t1 = out[out.track_id == 1]
+    assert t1.frame.tolist() == list(range(13)) and (t1.parent_id == 0).all()
+    assert out.loc[out.track_id == 3, "parent_id"].eq(0).all()

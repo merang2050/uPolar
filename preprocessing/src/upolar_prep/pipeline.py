@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import divisions, export, features, qc, register, roi
+from . import divisions, export, features, lineage_fix, qc, register, roi
 from .io import read_movie
 from .link import make_linker
 from .segment import make_segmenter
@@ -83,7 +83,15 @@ def run(cfg, log=print) -> dict:
             tifffile.imwrite(out / f"{name}_masks.tif", masks, compression="zlib")
         feats = features.extract(masks, crop)
         tracked = linker(masks, crop, feats) if len(feats) else feats.assign(track_id=[], parent_id=[])
-        annotated, events = divisions.annotate(tracked, T, cfg.divisions)
+        checked = cfg.divisions.method == "lineage" and cfg.divisions.continue_rejected and len(tracked) > 0
+        if checked:
+            tracked, info = divisions.check_lineage(tracked, cfg.divisions)   # mend rejected splits first,
+            log(f"  {name}: {info.get('continued', 0)} rejected split(s) continued as one track")  # then close gaps
+        if cfg.link.gap_closing and len(tracked):
+            tracked, n_join = lineage_fix.close_gaps(tracked, cfg.link.gap_max_frames, cfg.link.gap_max_distance,
+                                                     cfg.link.gap_area_ratio)
+            log(f"  {name}: gap closing joined {n_join} broken track(s)")
+        annotated, events = divisions.annotate(tracked, T, cfg.divisions, checked=checked)
         flagged = qc.flag(annotated, shifts, cfg.qc)
         up = export.to_upolar(flagged, T, r, mv.pixel_size_um, mv.frame_interval_min)
         up.to_csv(out / f"{name}.csv", index=False)

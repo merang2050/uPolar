@@ -61,7 +61,9 @@ def debris_tracks(df: pd.DataFrame, area_frac: float, intensity_mult: float) -> 
 
 
 def check_lineage(df: pd.DataFrame, cfg) -> tuple[pd.DataFrame, dict]:
-    """Keep only plausible divisions; children of rejected splits lose their parent. Drops debris tracks."""
+    """Keep only plausible divisions; children of rejected splits lose their parent (or, with
+    cfg.continue_rejected, the child nearest the parent's last position continues the parent's track).
+    Drops debris tracks."""
     df = df.copy()
     info = {"splits": 0, "accepted": 0, "rejected_daughters": 0, "rejected_debris_parent": 0,
             "rejected_no_condensation": 0, "rejected_not_bright": 0, "debris_tracks_dropped": 0}
@@ -73,7 +75,7 @@ def check_lineage(df: pd.DataFrame, cfg) -> tuple[pd.DataFrame, dict]:
         rel_int = df["mean_intensity"] / df.groupby("frame")["mean_intensity"].transform("median")
     debris = debris_tracks(df, cfg.debris_area, cfg.debris_intensity) if cfg.debris_area is not None else set()
     kids = df[df["parent_id"] > 0].groupby("parent_id")["track_id"].unique()
-    keep_kids = set()
+    keep_kids, rejected = set(), []
     for p, ch in kids.items():
         info["splits"] += 1
         p = int(p)
@@ -96,17 +98,52 @@ def check_lineage(df: pd.DataFrame, cfg) -> tuple[pd.DataFrame, dict]:
             info["accepted"] += 1
             keep_kids.update(int(c) for c in ch)
         else:
+            rejected.append((p, [int(c) for c in ch]))
+    if cfg.continue_rejected and rejected:
+        last_frame = df.groupby("track_id")["frame"].max()
+        rejected.sort(key=lambda pc: last_frame.get(pc[0], 0))
+        alias = {}
+        def cur(t):
+            while t in alias:
+                t = alias[t]
+            return t
+        for p, ch in rejected:
+            p = cur(p)
+            par = df[df["track_id"] == p]
+            if par.empty:
+                df.loc[df["track_id"].isin(ch), "parent_id"] = 0
+                continue
+            end = par.loc[par["frame"].idxmax()]
+            pool = [c for c in ch if c not in debris] or ch
+            starts = df[df["track_id"].isin(pool)].sort_values("frame").groupby("track_id").first()
+            starts = starts[starts["frame"] > end["frame"]]
+            if starts.empty:
+                df.loc[df["track_id"].isin(ch), "parent_id"] = 0
+                continue
+            c = int(np.hypot(starts["X"] - end["X"], starts["Y"] - end["Y"]).idxmin())
             df.loc[df["track_id"].isin(ch), "parent_id"] = 0
-    drop = debris - keep_kids
+            df.loc[df["track_id"] == c, "parent_id"] = int(par["parent_id"].iloc[0])
+            df.loc[df["track_id"] == c, "track_id"] = p
+            df.loc[df["parent_id"] == c, "parent_id"] = p
+            alias[c] = p
+            info["continued"] = info.get("continued", 0) + 1
+    else:
+        for p, ch in rejected:
+            df.loc[df["track_id"].isin(ch), "parent_id"] = 0
+    if cfg.continue_rejected and rejected and cfg.debris_area is not None:   # tracks changed: re-check
+        debris = debris_tracks(df, cfg.debris_area, cfg.debris_intensity)
+    drop = debris - keep_kids - set(df.loc[df["parent_id"] > 0, "parent_id"].astype(int))   # never orphan kids
     info["debris_tracks_dropped"] = len(drop)
     if drop:
         df = df[~df["track_id"].isin(drop)].copy()
     return df, info
 
 
-def annotate(df: pd.DataFrame, T: int, cfg) -> tuple[pd.DataFrame, list[tuple[int, int]]]:
+def annotate(df: pd.DataFrame, T: int, cfg, checked: bool = False) -> tuple[pd.DataFrame, list[tuple[int, int]]]:
+    """checked: the lineage checks already ran (the pipeline runs them before gap closing); running them
+    again would re-judge debris against a median that the first pass changed."""
     df = df.copy()
-    if cfg.method == "lineage" and (cfg.min_daughters > 1 or cfg.mitosis_shrink is not None
+    if cfg.method == "lineage" and not checked and (cfg.min_daughters > 1 or cfg.mitosis_shrink is not None
                                     or cfg.mitosis_brightness is not None or cfg.debris_area is not None):
         df, _ = check_lineage(df, cfg)
     df["RLS"] = 0

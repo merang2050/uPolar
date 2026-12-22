@@ -88,6 +88,11 @@ class LinkConfig(BaseModel):
     trackastra_mode: Literal["greedy", "greedy_nodiv", "ilp"] = "greedy"
     trackastra_downsample: int = 1              # link on every n-th pixel (2 = a quarter of the memory); the
                                                 # measurements still come from the full-resolution masks
+    gap_closing: bool = False                   # after linking, join a track that ends to one starting near where
+    gap_max_frames: int = 3                     # it was heading, up to this many frames later ...
+    gap_max_distance: float = 50.0              # ... within this many px of the predicted position (grows by half
+                                                # per extra frame of gap) ...
+    gap_area_ratio: float = 3.0                 # ... and at most this area ratio between the two ends
 
 
 class DivisionConfig(BaseModel):
@@ -103,6 +108,8 @@ class DivisionConfig(BaseModel):
     mitosis_brightness: Optional[float] = None  # count a split only if the parent's brightness in its last frame is at
                                                 # least this multiple of the frame median (condensed chromatin is
                                                 # bright); on hand-marked nuclei this beat mitosis_shrink. null = off
+    continue_rejected: bool = False             # a rejected split is a track that went on: its nearest child keeps
+                                                # the parent's id instead of every child starting a new track
     debris_area: Optional[float] = None         # drop tracks whose median area is below this fraction ...
     debris_intensity: float = 1.3               # ... and whose median brightness is above this multiple of the
                                                 # frame median (small bright specks); daughters of accepted
