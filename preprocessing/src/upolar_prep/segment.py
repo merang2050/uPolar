@@ -137,16 +137,17 @@ class Segmenter:
             return self._segment_stack_3d(stack)
         up = self.cfg.upsample
         shape = stack.shape[1:]
-        imgs = [normalize(f) for f in stack]
-        if up != 1:
-            imgs = [transform.rescale(f, up, order=1, preserve_range=True).astype(np.float32) for f in imgs]
-        labs = self.segment_frames(imgs)
         out = np.zeros(stack.shape, np.int32)
-        for t, lab in enumerate(labs):
-            lab = np.asarray(lab).astype(np.int32)
+        chunk = 32                                             # bounded memory: long movies are not copied whole
+        for s0 in range(0, len(stack), chunk):
+            imgs = [normalize(f) for f in stack[s0:s0 + chunk]]
             if up != 1:
-                lab = transform.resize(lab, shape, order=0, preserve_range=True, anti_aliasing=False).astype(np.int32)
-            out[t] = _filter_sizes(lab, self.cfg.min_area, self.cfg.max_area)
+                imgs = [transform.rescale(f, up, order=1, preserve_range=True).astype(np.float32) for f in imgs]
+            for k, lab in enumerate(self.segment_frames(imgs)):
+                lab = np.asarray(lab).astype(np.int32)
+                if up != 1:
+                    lab = transform.resize(lab, shape, order=0, preserve_range=True, anti_aliasing=False).astype(np.int32)
+                out[s0 + k] = _filter_sizes(lab, self.cfg.min_area, self.cfg.max_area)
         return out
 
     def close(self):

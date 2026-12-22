@@ -78,6 +78,9 @@ def run(cfg, log=print) -> dict:
             masks = roi.drop_structure(masks, roi.structure_mask(tpl_labels, r), cfg.roi.exclude_structure)
         if tpl_labels is not None and cfg.roi.trap_margin is not None:
             masks = roi.keep_in_trap(masks, tpl_labels, r, cfg.roi.trap_margin)
+        if cfg.export.write_masks and not cfg.segment.masks_from:   # save before tracking, so a failed
+            import tifffile                                          # link step can resume via masks_from
+            tifffile.imwrite(out / f"{name}_masks.tif", masks, compression="zlib")
         feats = features.extract(masks, crop)
         tracked = linker(masks, crop, feats) if len(feats) else feats.assign(track_id=[], parent_id=[])
         annotated, events = divisions.annotate(tracked, T, cfg.divisions)
@@ -86,7 +89,7 @@ def run(cfg, log=print) -> dict:
         up.to_csv(out / f"{name}.csv", index=False)
         if cfg.export.legacy_utc:
             export.to_legacy_utc(up).to_csv(out / f"{name}_legacy.csv", index=False)
-        if cfg.export.write_masks:
+        if cfg.export.write_masks and cfg.segment.masks_from:      # filtered masks of a resumed run
             import tifffile
             tifffile.imwrite(out / f"{name}_masks.tif", masks, compression="zlib")
         combined.append(up)

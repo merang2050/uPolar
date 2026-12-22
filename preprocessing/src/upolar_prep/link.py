@@ -106,17 +106,32 @@ class TrackastraLinker:
         return self._model_cache[key]
 
     def __call__(self, masks, imgs, feats: pd.DataFrame) -> pd.DataFrame:
-        from trackastra.tracking import graph_to_ctc
-        if masks.max() == 0:
-            out = feats.copy()
+        from trackastra.tracking.utils import ctc_tracklets
+        out = feats.copy()
+        if masks.max() == 0 or not len(out):
             out["track_id"], out["parent_id"] = 0, 0
             return out
+        s = max(1, int(self.cfg.trackastra_downsample))
+        if s > 1:                                          # link on a reduced copy (memory); features stay full-res
+            sl = (slice(None),) * (masks.ndim - 2) + (slice(None, None, s), slice(None, None, s))
+            masks, imgs = np.ascontiguousarray(masks[sl]), np.ascontiguousarray(imgs[sl])
         graph, _ = self._model().track(imgs, masks, mode=self.cfg.trackastra_mode, progbar_class=_Silent)
-        table, tracked = graph_to_ctc(graph, masks)
-        out = extract(np.asarray(tracked), imgs)
-        out["track_id"] = out["label"].astype(np.int64)
-        pmap = dict(zip(table["label"].astype(int), table["parent"].astype(int)))
-        out["parent_id"] = out["track_id"].map(pmap).fillna(0).astype(np.int64)
+        # tracklet ids and parents straight from the graph (same numbering as trackastra's graph_to_ctc),
+        # without building relabelled masks
+        node_track, key_track, parent_of = {-1: 0}, {}, {}
+        for i, tr in enumerate(sorted(ctc_tracklets(graph, frame_attribute="time")), 1):
+            for n in tr.nodes:
+                key_track[(int(graph.nodes[n]["time"]), int(graph.nodes[n]["label"]))] = i
+            node_track[tr.nodes[-1]] = i
+            parent_of[i] = tr.parent
+        parent_id = {i: node_track.get(p, 0) for i, p in parent_of.items()}
+        out["track_id"] = [key_track.get((int(f), int(l)), 0) for f, l in zip(out["frame"], out["label"])]
+        lost = out["track_id"] == 0                        # objects the linker did not see (e.g. tiny after downsampling)
+        if lost.any():
+            start = int(out["track_id"].max()) + 1
+            out.loc[lost, "track_id"] = np.arange(start, start + int(lost.sum()))
+        out["track_id"] = out["track_id"].astype(np.int64)
+        out["parent_id"] = out["track_id"].map(parent_id).fillna(0).astype(np.int64)
         return out
 
 

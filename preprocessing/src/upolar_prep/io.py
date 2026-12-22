@@ -42,6 +42,10 @@ def _to_tyx(arr: np.ndarray, channel: Optional[int]) -> np.ndarray:
 def _reduce_z(tzyx: np.ndarray, z_mode: str, z_plane: Optional[int]) -> np.ndarray:
     if z_mode == "3d":
         return tzyx                                            # keep the volume
+    if z_mode == "time":                                       # slices are really time points (ImageJ often
+        if tzyx.shape[0] != 1:                                 # saves a movie as 'slices' instead of 'frames')
+            raise ValueError(f"z_mode='time' needs a file without its own time axis (got {tzyx.shape[0]} frames)")
+        return tzyx[0]
     if tzyx.shape[1] == 1:
         return tzyx[:, 0]
     if z_mode == "plane":
@@ -103,6 +107,11 @@ def read_movie(path: str, channel: Optional[int] = None, pixel_size_um: Optional
             except Exception:
                 pass
         if "Z" in axes and len(axes) == arr.ndim:              # z-stack: reorder to TZYX, then reduce or keep
+            if "T" not in axes and "Q" not in axes and "I" not in axes and z_mode not in ("time", "3d"):
+                import warnings
+                warnings.warn(f"{p.name}: {arr.shape[axes.index('Z')]} z-slices and no time axis; they are merged "
+                              f"by z_mode={z_mode!r}. If the slices are time points (common for movies saved by "
+                              f"ImageJ), set io.z_mode: time", stacklevel=2)
             arr = _axes_to_tzyx(arr, axes, channel)
             arr = _reduce_z(arr, z_mode, z_plane)
         else:

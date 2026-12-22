@@ -15,7 +15,9 @@ class IOConfig(BaseModel):
     frame_interval_min: Optional[float] = None  # minutes between frames
     max_frames: Optional[int] = None            # read only the first N frames (quick tests)
     scene: Optional[int] = None                 # position / series index in multi-position files (.lif, .czi)
-    z_mode: Literal["max", "plane", "3d"] = "max"   # z-stacks: maximum projection, one plane (z_plane), or full 3D
+    z_mode: Literal["max", "plane", "3d", "time"] = "max"   # z-stacks: maximum projection, one plane (z_plane),
+                                                # full 3D, or time: the slices are time points (ImageJ movies
+                                                # saved as 'slices' instead of 'frames')
     z_step_um: Optional[float] = None           # z spacing (overrides metadata; 3D)
     z_plane: Optional[int] = None
     pattern: Optional[str] = None               # folders: glob that selects the frames, e.g. "*_w00.png"
@@ -84,6 +86,8 @@ class LinkConfig(BaseModel):
     parent_max_distance: Optional[float] = None # newborn within this distance of a live track gets it as parent
     trackastra_model: str = "general_2d"
     trackastra_mode: Literal["greedy", "greedy_nodiv", "ilp"] = "greedy"
+    trackastra_downsample: int = 1              # link on every n-th pixel (2 = a quarter of the memory); the
+                                                # measurements still come from the full-resolution masks
 
 
 class DivisionConfig(BaseModel):

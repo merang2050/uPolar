@@ -161,3 +161,14 @@ def test_keep_in_trap_drops_edge_objects():
     lab[0, 26:29, 35:39] = 3                                    # crop corner: outside
     out = keep_in_trap(lab, tpl, r, margin=5)
     assert set(np.unique(out)) == {0, 1, 2}
+
+
+def test_imagej_slices_read_as_time(tmp_path):
+    import tifffile
+    a = (np.arange(5)[:, None, None] * np.ones((5, 8, 9))).astype(np.uint8)
+    p = tmp_path / "movie.tif"
+    tifffile.imwrite(p, a, imagej=True, metadata={"axes": "ZYX"})   # saved as slices, as ImageJ often does
+    with pytest.warns(UserWarning, match="z_mode: time"):
+        assert read_movie(str(p)).data.shape == (1, 8, 9)
+    mv = read_movie(str(p), z_mode="time")
+    assert mv.data.shape == (5, 8, 9) and mv.data[3].max() == 3
