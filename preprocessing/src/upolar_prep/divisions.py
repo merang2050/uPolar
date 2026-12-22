@@ -64,10 +64,13 @@ def check_lineage(df: pd.DataFrame, cfg) -> tuple[pd.DataFrame, dict]:
     """Keep only plausible divisions; children of rejected splits lose their parent. Drops debris tracks."""
     df = df.copy()
     info = {"splits": 0, "accepted": 0, "rejected_daughters": 0, "rejected_debris_parent": 0,
-            "rejected_no_condensation": 0, "debris_tracks_dropped": 0}
+            "rejected_no_condensation": 0, "rejected_not_bright": 0, "debris_tracks_dropped": 0}
     if df.empty or "parent_id" not in df:
         return df, info
     med_area = float(df.loc[df["track_id"] > 0, "Area"].median()) if (df["track_id"] > 0).any() else 0.0
+    rel_int = None
+    if cfg.mitosis_brightness is not None and "mean_intensity" in df and df["mean_intensity"].notna().any():
+        rel_int = df["mean_intensity"] / df.groupby("frame")["mean_intensity"].transform("median")
     debris = debris_tracks(df, cfg.debris_area, cfg.debris_intensity) if cfg.debris_area is not None else set()
     kids = df[df["parent_id"] > 0].groupby("parent_id")["track_id"].unique()
     keep_kids = set()
@@ -84,6 +87,11 @@ def check_lineage(df: pd.DataFrame, cfg) -> tuple[pd.DataFrame, dict]:
             last = float(par.loc[par["frame"] == par["frame"].max(), "Area"].sum()) if len(par) else np.inf
             if not last <= cfg.mitosis_shrink * med_area:
                 ok = False; info["rejected_no_condensation"] += 1
+        if ok and rel_int is not None:
+            par = df[df["track_id"] == p]
+            b = float(rel_int.loc[par.index[par["frame"] == par["frame"].max()]].max()) if len(par) else 0.0
+            if not b >= cfg.mitosis_brightness:
+                ok = False; info["rejected_not_bright"] += 1
         if ok:
             info["accepted"] += 1
             keep_kids.update(int(c) for c in ch)
@@ -98,7 +106,8 @@ def check_lineage(df: pd.DataFrame, cfg) -> tuple[pd.DataFrame, dict]:
 
 def annotate(df: pd.DataFrame, T: int, cfg) -> tuple[pd.DataFrame, list[tuple[int, int]]]:
     df = df.copy()
-    if cfg.method == "lineage" and (cfg.min_daughters > 1 or cfg.mitosis_shrink is not None or cfg.debris_area is not None):
+    if cfg.method == "lineage" and (cfg.min_daughters > 1 or cfg.mitosis_shrink is not None
+                                    or cfg.mitosis_brightness is not None or cfg.debris_area is not None):
         df, _ = check_lineage(df, cfg)
     df["RLS"] = 0
     df["generation"] = 0

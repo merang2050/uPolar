@@ -100,6 +100,9 @@ class DivisionConfig(BaseModel):
     min_daughters: int = 1                      # a split needs this many child tracks to count as a division
     mitosis_shrink: Optional[float] = None      # count a split only if the parent's area in its last frame is at
                                                 # most this fraction (a nucleus condenses before mitosis); null = off
+    mitosis_brightness: Optional[float] = None  # count a split only if the parent's brightness in its last frame is at
+                                                # least this multiple of the frame median (condensed chromatin is
+                                                # bright); on hand-marked nuclei this beat mitosis_shrink. null = off
     debris_area: Optional[float] = None         # drop tracks whose median area is below this fraction ...
     debris_intensity: float = 1.3               # ... and whose median brightness is above this multiple of the
                                                 # frame median (small bright specks); daughters of accepted

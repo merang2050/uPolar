@@ -196,3 +196,21 @@ def test_lineage_checks_keep_mitosis_drop_debris_and_noncondensed():
     assert info["accepted"] == 1 and info["rejected_no_condensation"] == 1 and info["rejected_daughters"] == 1
     assert set(out.loc[out.parent_id > 0, "parent_id"]) == {1}
     assert 9 not in set(out.track_id) and info["debris_tracks_dropped"] == 1
+
+
+def test_lineage_brightness_check():
+    from upolar_prep.divisions import check_lineage
+    rows = []
+    def tr(tid, frames, inten, parent=0):
+        rows.extend(dict(frame=f, track_id=tid, parent_id=parent, Area=100, mean_intensity=i, X=0.0, Y=0.0)
+                    for f, i in zip(frames, inten))
+    tr(1, range(10), [100] * 9 + [200])                          # brightens before splitting: kept
+    tr(2, range(10, 15), [150] * 5, parent=1); tr(3, range(10, 15), [150] * 5, parent=1)
+    tr(4, range(10), [100] * 10)                                 # stays dim: rejected
+    tr(5, range(10, 15), [100] * 5, parent=4); tr(6, range(10, 15), [100] * 5, parent=4)
+    for f in range(15):
+        rows.extend(dict(frame=f, track_id=100 + 20 * j + f, parent_id=0, Area=100, mean_intensity=100, X=0.0, Y=0.0)
+                    for j in range(3))
+    out, info = check_lineage(pd.DataFrame(rows), DivisionConfig(method="lineage", min_daughters=2, mitosis_brightness=1.4))
+    assert info["accepted"] == 1 and info["rejected_not_bright"] == 1
+    assert set(out.loc[out.parent_id > 0, "parent_id"]) == {1}
