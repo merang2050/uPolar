@@ -49,8 +49,57 @@ def detect(df: pd.DataFrame, T: int, cfg) -> list[tuple[int, int]]:
     raise ValueError(cfg.method)
 
 
+def debris_tracks(df: pd.DataFrame, area_frac: float, intensity_mult: float) -> set[int]:
+    """Tracks that stay small and bright for their whole life (dead-cell specks, debris)."""
+    d = df[df["track_id"] > 0]
+    if d.empty or "mean_intensity" not in d or d["mean_intensity"].isna().all():
+        return set()
+    med_area = float(d["Area"].median())
+    rel = d["mean_intensity"] / d.groupby("frame")["mean_intensity"].transform("median")
+    g = d.assign(rel=rel).groupby("track_id").agg(a=("Area", "median"), i=("rel", "median"))
+    return set(g.index[(g["a"] < area_frac * med_area) & (g["i"] > intensity_mult * 1.0)].astype(int))
+
+
+def check_lineage(df: pd.DataFrame, cfg) -> tuple[pd.DataFrame, dict]:
+    """Keep only plausible divisions; children of rejected splits lose their parent. Drops debris tracks."""
+    df = df.copy()
+    info = {"splits": 0, "accepted": 0, "rejected_daughters": 0, "rejected_debris_parent": 0,
+            "rejected_no_condensation": 0, "debris_tracks_dropped": 0}
+    if df.empty or "parent_id" not in df:
+        return df, info
+    med_area = float(df.loc[df["track_id"] > 0, "Area"].median()) if (df["track_id"] > 0).any() else 0.0
+    debris = debris_tracks(df, cfg.debris_area, cfg.debris_intensity) if cfg.debris_area is not None else set()
+    kids = df[df["parent_id"] > 0].groupby("parent_id")["track_id"].unique()
+    keep_kids = set()
+    for p, ch in kids.items():
+        info["splits"] += 1
+        p = int(p)
+        ok = True
+        if len(ch) < cfg.min_daughters:
+            ok = False; info["rejected_daughters"] += 1
+        elif p in debris:
+            ok = False; info["rejected_debris_parent"] += 1
+        elif cfg.mitosis_shrink is not None:
+            par = df[df["track_id"] == p]
+            last = float(par.loc[par["frame"] == par["frame"].max(), "Area"].sum()) if len(par) else np.inf
+            if not last <= cfg.mitosis_shrink * med_area:
+                ok = False; info["rejected_no_condensation"] += 1
+        if ok:
+            info["accepted"] += 1
+            keep_kids.update(int(c) for c in ch)
+        else:
+            df.loc[df["track_id"].isin(ch), "parent_id"] = 0
+    drop = debris - keep_kids
+    info["debris_tracks_dropped"] = len(drop)
+    if drop:
+        df = df[~df["track_id"].isin(drop)].copy()
+    return df, info
+
+
 def annotate(df: pd.DataFrame, T: int, cfg) -> tuple[pd.DataFrame, list[tuple[int, int]]]:
     df = df.copy()
+    if cfg.method == "lineage" and (cfg.min_daughters > 1 or cfg.mitosis_shrink is not None or cfg.debris_area is not None):
+        df, _ = check_lineage(df, cfg)
     df["RLS"] = 0
     df["generation"] = 0
     mom = mother_track(df)

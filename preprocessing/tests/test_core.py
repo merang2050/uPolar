@@ -172,3 +172,27 @@ def test_imagej_slices_read_as_time(tmp_path):
         assert read_movie(str(p)).data.shape == (1, 8, 9)
     mv = read_movie(str(p), z_mode="time")
     assert mv.data.shape == (5, 8, 9) and mv.data[3].max() == 3
+
+
+def test_lineage_checks_keep_mitosis_drop_debris_and_noncondensed():
+    from upolar_prep.divisions import check_lineage
+    rows = []
+    def tr(tid, frames, area, inten, parent=0):
+        rows.extend(dict(frame=f, track_id=tid, parent_id=parent, Area=a, mean_intensity=i, X=0.0, Y=0.0)
+                    for f, a, i in zip(frames, area, inten))
+    n = [100] * 10
+    tr(1, range(10), [100] * 9 + [50], n)                       # condenses (50 = 0.5 median) then splits
+    tr(2, range(10, 20), [60] * 10, n, parent=1); tr(3, range(10, 20), [60] * 10, n, parent=1)
+    tr(4, range(10), [100] * 10, n)                              # no condensation: split rejected
+    tr(5, range(10, 20), [100] * 10, n, parent=4); tr(6, range(10, 20), [100] * 10, n, parent=4)
+    tr(7, range(10), [100] * 10, n)                              # one "daughter" only: rejected
+    tr(8, range(10, 20), [100] * 10, n, parent=7)
+    tr(9, range(20), [20] * 20, [300] * 20)                      # small bright speck all its life: debris
+    for f in range(20):                                          # background objects set the frame median
+        rows.append(dict(frame=f, track_id=100 + f, parent_id=0, Area=100, mean_intensity=100, X=0.0, Y=0.0))
+    df = pd.DataFrame(rows)
+    cfg = DivisionConfig(method="lineage", min_daughters=2, mitosis_shrink=0.75, debris_area=0.4)
+    out, info = check_lineage(df, cfg)
+    assert info["accepted"] == 1 and info["rejected_no_condensation"] == 1 and info["rejected_daughters"] == 1
+    assert set(out.loc[out.parent_id > 0, "parent_id"]) == {1}
+    assert 9 not in set(out.track_id) and info["debris_tracks_dropped"] == 1

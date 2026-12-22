@@ -96,6 +96,14 @@ class DivisionConfig(BaseModel):
     peak_distance: int = 5                      # area_peaks: min frames between divisions
     peak_prominence: Optional[float] = None     # area_peaks: default 0.25 * median non-zero total area
     smooth: int = 1                             # area_peaks: moving-average window (frames)
+    # lineage only (nuclei time-lapses). Fractions are of the median object area in the ROI.
+    min_daughters: int = 1                      # a split needs this many child tracks to count as a division
+    mitosis_shrink: Optional[float] = None      # count a split only if the parent's area in its last frame is at
+                                                # most this fraction (a nucleus condenses before mitosis); null = off
+    debris_area: Optional[float] = None         # drop tracks whose median area is below this fraction ...
+    debris_intensity: float = 1.3               # ... and whose median brightness is above this multiple of the
+                                                # frame median (small bright specks); daughters of accepted
+                                                # divisions are kept. null debris_area = off
 
 
 class QCConfig(BaseModel):
