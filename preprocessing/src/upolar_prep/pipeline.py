@@ -74,6 +74,8 @@ def run(cfg, log=print) -> dict:
                 raise ValueError(f"{name}: saved masks {masks.shape} do not match the crop {crop.shape}")
         else:
             masks = seg.segment_stack(crop)
+            if getattr(seg, "n_rescued", None):
+                log(f"  {name}: {seg.n_rescued} nucleus mask(s) put back where cellpose had dropped them")
         if tpl_labels is not None and cfg.roi.exclude_structure is not None:
             masks = roi.drop_structure(masks, roi.structure_mask(tpl_labels, r), cfg.roi.exclude_structure)
         if tpl_labels is not None and cfg.roi.trap_margin is not None:

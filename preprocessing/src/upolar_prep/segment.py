@@ -25,6 +25,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from scipy import ndimage
 from skimage import segmentation, transform
 
 
@@ -100,6 +101,51 @@ def stitch_planes(planes: list[np.ndarray], threshold: float = 0.25) -> np.ndarr
     return out
 
 
+def rescue_missing(out: np.ndarray, cands, distance: float, area_ratio: float) -> int:
+    """Paint rejected masks back into `out` (T, Y, X) in place where a nucleus is missing.
+
+    A candidate at frame t is kept when an accepted object in t-1 or t+1 lies within `distance` px of it with
+    an area ratio inside 1/area_ratio..area_ratio, and that object has no accepted counterpart in frame t
+    (nothing within `distance`): the nucleus is there before or after but absent here. Only background
+    pixels are painted. Returns the number of masks put back."""
+    from skimage.measure import regionprops_table
+    T = len(out)
+    props = {}
+    def objs(t):
+        if t not in props:
+            p = regionprops_table(out[t], properties=("centroid", "area"))
+            props[t] = np.c_[p["centroid-1"], p["centroid-0"], p["area"]] if len(p["area"]) else np.zeros((0, 3))
+        return props[t]
+    n = 0
+    for t, sl, m in cands:
+        yy, xx = np.nonzero(m)
+        cx, cy, a = xx.mean() + sl[1].start, yy.mean() + sl[0].start, float(m.sum())
+        here = objs(t)
+        ok = False
+        for u in (t - 1, t + 1):
+            if not 0 <= u < T:
+                continue
+            nb = objs(u)
+            if not len(nb):
+                continue
+            dist = np.hypot(nb[:, 0] - cx, nb[:, 1] - cy)
+            j = int(dist.argmin())
+            if dist[j] > distance or not (1 / area_ratio <= a / nb[j, 2] <= area_ratio):
+                continue
+            if len(here) and np.hypot(here[:, 0] - nb[j, 0], here[:, 1] - nb[j, 1]).min() <= distance:
+                continue                                       # that nucleus is already found in this frame
+            ok = True
+            break
+        if ok:
+            region = out[t][sl]
+            paint = m & (region == 0)
+            if paint.sum() >= 0.8 * m.sum():
+                region[paint] = int(out[t].max()) + 1
+                props.pop(t, None)
+                n += 1
+    return n
+
+
 class Segmenter:
     name = "base"
 
@@ -112,6 +158,11 @@ class Segmenter:
 
     def segment_frames(self, imgs: list[np.ndarray]) -> list[np.ndarray]:
         return [self.segment_frame(im) for im in imgs]
+
+    def segment_frames_with_rejected(self, imgs: list[np.ndarray]):
+        """(accepted labels, labels the back-end's own quality check rejected) per frame. Default: none rejected."""
+        labs = self.segment_frames(imgs)
+        return labs, [np.zeros_like(np.asarray(l)) for l in labs]
 
     def segment_volume(self, vol: np.ndarray) -> np.ndarray:
         """(Z, Y, X) normalised volume -> (Z, Y, X) labels. Default: 2D per plane + overlap stitching."""
@@ -138,16 +189,32 @@ class Segmenter:
         up = self.cfg.upsample
         shape = stack.shape[1:]
         out = np.zeros(stack.shape, np.int32)
+        rescue = bool(getattr(self.cfg, "flow_rescue", False)) and len(stack) > 1
+        cands = []                                             # rejected masks kept compactly: (t, slices, mask)
         chunk = 32                                             # bounded memory: long movies are not copied whole
         for s0 in range(0, len(stack), chunk):
             imgs = [normalize(f) for f in stack[s0:s0 + chunk]]
             if up != 1:
                 imgs = [transform.rescale(f, up, order=1, preserve_range=True).astype(np.float32) for f in imgs]
-            for k, lab in enumerate(self.segment_frames(imgs)):
+            if rescue:
+                labs, rejected = self.segment_frames_with_rejected(imgs)
+            else:
+                labs, rejected = self.segment_frames(imgs), None
+            for k, lab in enumerate(labs):
                 lab = np.asarray(lab).astype(np.int32)
                 if up != 1:
                     lab = transform.resize(lab, shape, order=0, preserve_range=True, anti_aliasing=False).astype(np.int32)
                 out[s0 + k] = _filter_sizes(lab, self.cfg.min_area, self.cfg.max_area)
+                if rejected is not None:
+                    rj = np.asarray(rejected[k]).astype(np.int32)
+                    if up != 1:
+                        rj = transform.resize(rj, shape, order=0, preserve_range=True, anti_aliasing=False).astype(np.int32)
+                    rj = _filter_sizes(rj, self.cfg.min_area, self.cfg.max_area)
+                    for i, sl in enumerate(ndimage.find_objects(rj), 1):
+                        if sl is not None:
+                            cands.append((s0 + k, sl, ndimage.binary_fill_holes(rj[sl] == i)))
+        if rescue and cands:
+            self.n_rescued = rescue_missing(out, cands, self.cfg.flow_rescue_distance, self.cfg.flow_rescue_area_ratio)
         return out
 
     def close(self):
@@ -196,8 +263,29 @@ class CellposeSegmenter(Segmenter):
                                           pretrained_model=cfg.model or "cpsam_v2")
 
     def segment_frames(self, imgs):
-        masks, *_ = self.model.eval(list(imgs), batch_size=self.cfg.batch_size, normalize=False)
+        masks, *_ = self.model.eval(list(imgs), batch_size=self.cfg.batch_size, normalize=False,
+                                    flow_threshold=self.cfg.flow_threshold)
         return masks
+
+    def segment_frames_with_rejected(self, imgs):
+        """One network pass with cellpose's flow check off, then the check applied here. The 'rejected' output is
+        not the dropped masks themselves (a nucleus with broken flows comes out as many small fragments) but the
+        connected regions of positive cell probability that no accepted mask covers."""
+        import fastremap
+        from cellpose import dynamics
+        masks, flows, _ = self.model.eval(list(imgs), batch_size=self.cfg.batch_size, normalize=False,
+                                          flow_threshold=0)
+        good, bad = [], []
+        for m, f in zip(masks, flows):
+            m = np.asarray(m).astype(np.int32)
+            if m.max() == 0:
+                good.append(m); bad.append(np.zeros_like(m)); continue
+            err, _ = dynamics.flow_error(m, np.asarray(f[1]), device=self.model.device)
+            badi = 1 + np.nonzero(err > self.cfg.flow_threshold)[0]
+            g = np.where(np.isin(m, badi), 0, m)
+            b, _ = ndimage.label((np.asarray(f[2]) > 0) & (g == 0))
+            good.append(fastremap.renumber(g)[0].astype(np.int32)); bad.append(b.astype(np.int32))
+        return good, bad
 
     def segment_frame(self, img):
         return self.segment_frames([img])[0]

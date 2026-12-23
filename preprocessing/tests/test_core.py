@@ -247,3 +247,16 @@ def test_rejected_split_continues_parent_track():
     t1 = out[out.track_id == 1]
     assert t1.frame.tolist() == list(range(13)) and (t1.parent_id == 0).all()
     assert out.loc[out.track_id == 3, "parent_id"].eq(0).all()
+
+
+def test_rescue_missing_fills_one_frame_gap_only():
+    from upolar_prep.segment import rescue_missing
+    out = np.zeros((3, 60, 60), np.int32)
+    out[0, 10:20, 10:20] = 1; out[2, 10:20, 12:22] = 1                   # nucleus missing in frame 1
+    out[:, 40:50, 40:50] = 2                                             # nucleus found in every frame
+    nuc = np.ones((10, 10), bool)
+    cands = [(1, (slice(10, 20), slice(11, 21)), nuc),                   # the missing nucleus: put back
+             (1, (slice(40, 50), slice(30, 40)), nuc),                   # beside a nucleus already found: no
+             (1, (slice(0, 5), slice(50, 55)), np.ones((5, 5), bool))]   # nothing before or after: no
+    assert rescue_missing(out, cands, distance=15, area_ratio=2) == 1
+    assert out[1, 15, 15] > 0 and out[1, 45, 35] == 0 and out[1, 2, 52] == 0

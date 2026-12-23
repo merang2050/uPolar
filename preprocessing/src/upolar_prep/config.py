@@ -72,6 +72,13 @@ class SegmentConfig(BaseModel):
     batch_size: int = 8                         # cellpose batch
     min_area: int = 0                           # drop objects smaller than this (original px)
     max_area: Optional[int] = None              # drop objects larger than this (debris / clumps)
+    flow_threshold: float = 0.4                 # cellpose: masks whose flows disagree with the network more than
+                                                # this are dropped (cellpose's own quality check)
+    flow_rescue: bool = False                   # cellpose, 2D movies: when a nucleus is missing in a frame but present
+                                                # in the frame before or after, take the cell-probability region there
+                                                # (cellpose's check had dropped or shattered its mask)
+    flow_rescue_distance: float = 40.0          # px: that neighbour-frame object is this close ...
+    flow_rescue_area_ratio: float = 2.0         # ... and within this area ratio
     # 3D (io.z_mode: 3d): min_area / max_area count voxels
     stitch_threshold: float = 0.25              # IoU that joins 2D objects of neighbouring planes into one 3D object
     cellpose_3d: bool = False                   # Cellpose native 3D (XY+XZ+YZ flows); needs much more GPU memory
