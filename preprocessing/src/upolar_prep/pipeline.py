@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import divisions, export, features, lineage_fix, qc, register, roi
+from . import divisions, export, families, features, lineage_fix, qc, register, roi
 from .io import read_movie
 from .link import make_linker
 from .segment import make_segmenter
@@ -99,6 +99,14 @@ def run(cfg, log=print) -> dict:
         up.to_csv(out / f"{name}.csv", index=False)
         if cfg.export.legacy_utc:
             export.to_legacy_utc(up).to_csv(out / f"{name}_legacy.csv", index=False)
+        n_fam = None
+        if cfg.export.families:
+            fams = families.split(up, cfg.export.family_min_span, cfg.export.family_edge_px,
+                                  (r.y1 - r.y0, r.x1 - r.x0), cfg.export.family_whole_movie)
+            families.write(fams, out / f"{name}_families")
+            n_fam = len(fams)
+            log(f"  {name}: {n_fam} cell famil{'y' if n_fam == 1 else 'ies'} tracked over "
+                f">= {cfg.export.family_min_span} frames, {sum(d['divisions'] > 0 for d in fams)} with a division")
         if cfg.export.write_masks and cfg.segment.masks_from:      # filtered masks of a resumed run
             import tifffile
             tifffile.imwrite(out / f"{name}_masks.tif", masks, compression="zlib")
@@ -108,7 +116,7 @@ def run(cfg, log=print) -> dict:
                         "match_score": r.score, "n_detections": int((up["Area"] > 0).sum()),
                         "n_tracks": n_tracks, "n_divisions": len(events),
                         "division_frames": [f + 1 for f, _ in events],
-                        "empty_frames": int((up["Area"] == 0).sum())})
+                        "empty_frames": int((up["Area"] == 0).sum()), "n_families": n_fam})
         log(f"  ROI {r.id}: {summary[-1]['n_detections']} detections, {n_tracks} tracks, {len(events)} divisions")
 
     all_df = pd.concat(combined, ignore_index=True) if combined else pd.DataFrame()

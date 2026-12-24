@@ -135,6 +135,12 @@ class ExportConfig(BaseModel):
     prefix: str = "run"
     legacy_utc: bool = False                    # also write the old UTC detector layout (time_num, obj_X, ...)
     write_masks: bool = False                   # save label stacks per ROI as TIFF
+    families: bool = False                      # also split each ROI into cell families (a cell and all its
+                                                # descendants), one uPolar CSV each: <prefix>_roiNNN_families/
+    family_min_span: int = 100                  # keep families tracked over at least this many frames
+    family_edge_px: float = 40.0                # a track ending this close to the ROI border = left the field
+    family_whole_movie: bool = False            # family CSVs cover frames 1..T (shared clock) instead of
+                                                # only the family's own frames
 
 
 class PipelineConfig(BaseModel):

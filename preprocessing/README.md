@@ -40,7 +40,17 @@ upolar-prep demo                       # synthetic movies with ground truth; che
 cp preprocessing/src/upolar_prep/presets/mammalian.yaml my_run.yaml   # edit io.path etc.
 upolar-prep run my_run.yaml
 upolar-prep plot out_mammalian/field_roi001.csv           # calls R + uPolar, writes HTML
+upolar-prep families out_mammalian/field_roi001.csv --plot   # one uPolar plot per cell family
 ```
+
+uPolar is clearest with a few cells around one centre, as in a yeast trap. For a field of freely moving
+cells (tens of nuclei per frame, no traps), `upolar-prep families` splits a ROI into cell families: a cell
+with no tracked parent plus all its descendants, kept if tracked over at least `--min-span` frames (100).
+Each family gets its own uPolar CSV centred where the founder was first seen, covering only its own frames
+(`--whole-movie` for frames 1..T). `families.json` lists each family's frames, cell tracks, divisions and
+`edge_exits`: frames where a member track ends near the ROI border, i.e. the cell probably moved out of
+the field (for example into a neighbouring tile of a whole-well scan). Set `export.families: true` to
+write them during `upolar-prep run`.
 
 Minimal configuration for a folder of frames with two channels named `..._w00.png` / `..._w01.png`:
 
@@ -112,6 +122,8 @@ wrong in a stable way and would win on agreement.
   `Area_um2`, `mean_intensity`, `qc_flag`.
 * `<prefix>_roiNNN_legacy.csv`: the older UTC/YOLO layout, if `export.legacy_utc: true`.
 * `<prefix>_roiNNN_masks.tif`: label stacks, if `export.write_masks: true`.
+* `<prefix>_roiNNN_families/`: `family_fNNN.csv` (uPolar input), `family_fNNN.ref` (`x,y` for `refPoint`)
+  and `families.json`, if `export.families: true` (or from `upolar-prep families`).
 * `<prefix>_all.csv`, `<prefix>_manifest.json`: everything in one table; versions, settings, drift, model choice.
 
 QC flags: `count_jump` (cell count changes by more than `qc.count_jump` between frames), `drift`, `area_outlier`,

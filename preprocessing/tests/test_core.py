@@ -260,3 +260,29 @@ def test_rescue_missing_fills_one_frame_gap_only():
              (1, (slice(0, 5), slice(50, 55)), np.ones((5, 5), bool))]   # nothing before or after: no
     assert rescue_missing(out, cands, distance=15, area_ratio=2) == 1
     assert out[1, 15, 15] > 0 and out[1, 45, 35] == 0 and out[1, 2, 52] == 0
+
+
+# ---------------------------------------------------------------- cell families
+def test_families_split_lineages_and_keep_upolar_contract():
+    from upolar_prep import families
+    rows = []
+    for t in range(1, 41):                                      # founder 1, divides after frame 40
+        rows.append([t, 50 + t, 50, 300, 0, 1, 0])
+    for t in range(41, 121):                                    # daughters 2 and 3; 3 runs into the edge
+        rows.append([t, 90, 50, 150, int(t == 41), 2, 1])
+        if t <= 100:
+            rows.append([t, 90 + t - 40, 60, 150, int(t == 41), 3, 1])
+    for t in range(1, 21):                                      # short family, dropped
+        rows.append([t, 10, 10, 200, 0, 9, 0])
+    up = pd.DataFrame(rows, columns=["Time", "X", "Y", "Area", "RLS", "track_id", "parent_id"])
+    up = pd.concat([up, pd.DataFrame({"Time": [130], "X": [0.0], "Y": [0.0], "Area": [0.0], "RLS": [0],
+                                      "track_id": [pd.NA], "parent_id": [pd.NA]})], ignore_index=True)
+    fams = families.split(up, min_span=50, edge_px=10, shape=(200, 160))   # track 3 ends 9 px from the right
+    assert len(fams) == 1
+    f = fams[0]
+    assert (f["start"], f["end"], f["cells"], f["divisions"], f["max_cells"]) == (1, 120, 3, 1, 2)
+    assert f["ref"] == (51.0, 50.0) and f["edge_exits"] == [100]
+    assert f["table"]["Time"].drop_duplicates().tolist() == list(range(1, 121))   # own frames only
+    whole = families.split(up, min_span=50, whole_movie=True)[0]["table"]
+    assert whole["Time"].drop_duplicates().tolist() == list(range(1, 131))
+    assert (whole.loc[whole["Time"] > 120, "Area"] == 0).all()
